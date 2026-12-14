@@ -1,11 +1,10 @@
 <?php
 /**
- * Public RESTful API & Payment Gateway Router
+ * Public REST API for portfolio data
  * Author: Fahmi Febriansyah
  */
 
 require_once __DIR__ . '/config.php';
-require_once __DIR__ . '/xendit.php';
 
 // Parse route from query string or REQUEST_URI
 $route = $_GET['route'] ?? '';
@@ -53,7 +52,7 @@ $portfolioData = [
         [
             'role'         => 'Owner & Web Developer',
             'organization' => 'Desadroid IT Consultant',
-            'period'       => '2023 - Sekarang',
+            'period'       => '2023 - 2025',
             'type'         => 'Business & Technology Consulting',
             'description'  => 'Layanan konsultasi teknologi dan penyedia software kustom untuk membantu digitalisasi operasional bisnis dan UMKM.',
             'responsibilities' => [
@@ -63,16 +62,11 @@ $portfolioData = [
             ]
         ],
         [
-            'role'         => 'Web Developer',
+            'role'         => 'Admin',
             'organization' => 'Bengkel DPM Ciangsana Bogor (Mobil)',
             'period'       => '2024',
-            'type'         => 'Client Project',
-            'description'  => 'Membangun aplikasi manajemen bengkel mobil untuk efisiensi operasional dan pencatatan riwayat servis kendaraan.',
-            'responsibilities' => [
-                'Digitalisasi dokumen dan riwayat servis kendaraan pelanggan.',
-                'Modul inventaris untuk kontrol stok sparepart keluar-masuk secara akurat.',
-                'Otomatisasi pembuatan nota dan invoice estimasi pengerjaan.'
-            ]
+            'type'         => 'Administrasi',
+            'description'  => 'Bertugas di bagian administrasi Bengkel DPM Ciangsana Bogor.'
         ],
         [
             'role'         => 'Mitra Driver',
@@ -91,8 +85,8 @@ $portfolioData = [
         'web_and_backend' => [
             'HTML5', 'CSS3', 'JavaScript (ES6+)', 'PHP', 'MySQL', 'MongoDB', 'RESTful API'
         ],
-        'integrations_and_payments' => [
-            'Payment Gateway (Xendit Staging & Sandbox)', 'Webhook Processing', 'Invoice Automation', 'Stock Inventory Management'
+        'operations' => [
+            'Administrasi', 'Manajemen Dokumen Servis', 'Stock Inventory Management'
         ],
         'soft_skills' => [
             'Critical Thinking', 'Public Speaking', 'Komunikasi Efektif', 'Disiplin & Tangguh'
@@ -140,12 +134,8 @@ switch ($route) {
             'endpoints' => [
                 'GET /api/profile'                 => 'Data profil, biografi, dan pendidikan',
                 'GET /api/experience'              => 'Daftar pengalaman kerja dan proyek',
-                'GET /api/skills'                  => 'Daftar keahlian teknis dan integrasi',
-                'GET /api/certificates'            => 'Sertifikasi resmi dan penghargaan',
-                'POST /api/payment/create-invoice' => 'Membuat invoice pembayaran via Xendit Sandbox',
-                'GET /api/payment/status'          => 'Mengecek status invoice Xendit (?invoice_id=... atau ?external_id=...)',
-                'POST /api/payment/cancel'         => 'Membatalkan / expire tagihan invoice Xendit yang pending',
-                'GET /api/payment/history'         => 'Daftar riwayat invoice simulasi'
+                'GET /api/skills'                  => 'Daftar keahlian teknis dan operasional',
+                'GET /api/certificates'            => 'Sertifikasi resmi dan penghargaan'
             ]
         ]);
         break;
@@ -168,126 +158,6 @@ switch ($route) {
     case 'certificates':
         if ($method !== 'GET') jsonResponse(['error' => 'Method not allowed'], 405);
         jsonResponse($portfolioData['certificates']);
-        break;
-
-    // === XENDIT PAYMENT GATEWAY ENDPOINTS ===
-    case 'payment/create-invoice':
-        if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed. Use POST'], 405);
-
-        $input = json_decode(file_get_contents('php://input'), true);
-        $amount = (int)($input['amount'] ?? 10000);
-        $payerEmail = filter_var($input['payer_email'] ?? '', FILTER_VALIDATE_EMAIL) ?: 'simulasi@example.com';
-        $description = trim($input['description'] ?? 'Simulasi Donasi / Pembayaran Portofolio Fahmi');
-        $redirectUrl = trim($input['redirect_url'] ?? '');
-
-        if ($amount < 1000) {
-            jsonResponse(['error' => 'Nominal minimal pembayaran adalah Rp 1.000'], 400);
-        }
-
-        $xendit = new XenditService();
-        $result = $xendit->createInvoice($amount, $payerEmail, $description, $redirectUrl, $redirectUrl);
-
-        if ($result['success']) {
-            jsonResponse([
-                'message'     => 'Invoice Xendit berhasil dibuat',
-                'invoice_id'  => $result['invoice_id'],
-                'invoice_url' => $result['invoice_url'],
-                'status'      => $result['status'],
-                'amount'      => $amount,
-                'external_id' => $result['data']['external_id'] ?? ''
-            ], 201);
-        } else {
-            jsonResponse([
-                'error'   => $result['error'] ?? 'Gagal membuat invoice',
-                'details' => $result
-            ], 500);
-        }
-        break;
-
-    case 'payment/status':
-        if ($method !== 'GET') jsonResponse(['error' => 'Method not allowed. Use GET'], 405);
-        
-        $invoiceId = trim($_GET['invoice_id'] ?? '');
-        $externalId = trim($_GET['external_id'] ?? '');
-
-        if (empty($invoiceId) && empty($externalId)) {
-            jsonResponse(['error' => 'Parameter invoice_id atau external_id diperlukan'], 400);
-        }
-
-        $xendit = new XenditService();
-        if (!empty($invoiceId)) {
-            $result = $xendit->getInvoice($invoiceId);
-        } else {
-            $result = $xendit->getInvoiceByExternalId($externalId);
-        }
-
-        if ($result['success']) {
-            $inv = $result['data'];
-            jsonResponse([
-                'invoice_id'     => $inv['id'],
-                'external_id'    => $inv['external_id'] ?? '',
-                'status'         => $inv['status'],
-                'amount'         => $inv['amount'],
-                'invoice_url'    => $inv['invoice_url'] ?? '',
-                'paid_at'        => $inv['paid_at'] ?? null,
-                'payment_method' => $inv['payment_method'] ?? null,
-                'description'    => $inv['description'] ?? ''
-            ]);
-        } else {
-            jsonResponse(['error' => $result['error'] ?? 'Invoice tidak ditemukan'], 404);
-        }
-        break;
-
-    case 'payment/history':
-        if ($method !== 'GET') jsonResponse(['error' => 'Method not allowed. Use GET'], 405);
-        $xendit = new XenditService();
-        jsonResponse($xendit->getStoredInvoices());
-        break;
-
-    case 'payment/cancel':
-    case 'payment/expire':
-        if (!in_array($method, ['POST', 'GET'])) {
-            jsonResponse(['error' => 'Method not allowed. Use POST or GET'], 405);
-        }
-
-        $input = json_decode(file_get_contents('php://input'), true) ?: [];
-        $invoiceId = trim($input['invoice_id'] ?? $_POST['invoice_id'] ?? $_GET['invoice_id'] ?? '');
-
-        if (empty($invoiceId)) {
-            jsonResponse(['error' => 'Parameter invoice_id diperlukan untuk pembatalan invoice'], 400);
-        }
-
-        $xendit = new XenditService();
-        $result = $xendit->expireInvoice($invoiceId);
-
-        if ($result['success']) {
-            jsonResponse([
-                'message'    => 'Tagihan Xendit berhasil dibatalkan (EXPIRED)',
-                'invoice_id' => $result['data']['id'] ?? $invoiceId,
-                'status'     => $result['data']['status'] ?? 'EXPIRED'
-            ], 200);
-        } else {
-            jsonResponse([
-                'error'   => $result['error'] ?? 'Gagal membatalkan invoice',
-                'details' => $result
-            ], 500);
-        }
-        break;
-
-    case 'payment/webhook':
-        if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed. Use POST'], 405);
-        
-        $token = $_SERVER['HTTP_X_CALLBACK_TOKEN'] ?? $_SERVER['HTTP_X_CALLBACK_TOKEN'] ?? '';
-        $payload = json_decode(file_get_contents('php://input'), true);
-
-        $xendit = new XenditService();
-        $res = $xendit->handleWebhook($payload ?: [], $token);
-
-        if ($res['success']) {
-            jsonResponse($res, 200);
-        } else {
-            jsonResponse($res, 400);
-        }
         break;
 
     default:
